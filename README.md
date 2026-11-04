@@ -1,5 +1,7 @@
 # ComfyUI AI Prompt
 
+<img src="icon.svg" width="80" height="80" alt="AI Prompt 图标">
+
 用于 ComfyUI 的 AI 提示词生成节点。它可以调用 OpenAI Responses、OpenAI Chat Completions、Anthropic Messages 或 LM Studio 兼容接口，生成可审阅、可编辑、可直接传给下游的文本提示词；也支持把生成结果编码为 `CONDITIONING`。
 
 ## 功能
@@ -10,6 +12,14 @@
 - 节点内可上传一张或多张图片，检测到图片后自动调用支持视觉输入的模型识图。
 - 可输出普通 `STRING`，也可连接 `CLIP` 输出 `CONDITIONING`。
 - 附带独立的“AI 提示词模板”节点，便于在工作流中复用系统提示词。
+
+## 调整节点布局
+
+- 拖动系统提示词、提问、结果或图片区域底部的横条，可单独调整该区域的高度。
+- 拖动节点边缘或缩放角改变整体尺寸时，编辑区域会按当前比例分配空间；图片区会自动换行和滚动。
+- 双击横条可恢复该区域的默认高度；点击“恢复默认布局”可重置全部区域。
+- 横条获得焦点后，可用上下方向键微调，按住 Shift 加大调整幅度，Home 恢复默认高度。
+- 区域尺寸保存在工作流中，重新打开时恢复。“AI 提示词模板”节点也支持同样的拖拽操作。
 
 ## 安装
 
@@ -160,16 +170,28 @@ python -m pip install -r requirements.txt
 
 ## 发布到 Comfy Registry
 
-仓库已经包含 `pyproject.toml`、`.comfyignore` 和手动发布工作流。维护者首次发布前需要完成以下一次性设置：
+仓库已经包含 `pyproject.toml`、`.comfyignore` 和发布工作流，支持手动发布及版本文件更新时自动发布。维护者首次发布前需要完成以下一次性设置：
 
 1. 登录 [Comfy Registry](https://registry.comfy.org/) 并创建 Publisher。
-2. Publisher ID 必须与 `pyproject.toml` 中的 `PublisherId = "Bigesila-B"` 完全一致；如果实际创建了其他 ID，请先修改该字段。
+2. Publisher ID 必须与 `pyproject.toml` 中的 `PublisherId = "bigesila"` 完全一致；如果实际创建了其他 ID，请先修改该字段。
 3. 在 Registry 创建发布 API Key。
 4. 在 GitHub 仓库的 `Settings > Secrets and variables > Actions` 中新建仓库 Secret：`REGISTRY_ACCESS_TOKEN`。
 5. 打开 GitHub 仓库的 `Actions > Publish to Comfy Registry`，选择 `Run workflow`。
 
-成功发布后，用户可以在支持 Registry 的 ComfyUI Manager 中搜索节点名称安装，无需手动填写 GitHub 地址。后续发布新版时先更新 `pyproject.toml` 的语义化版本号，再手动运行发布工作流。
+成功发布后，用户可以在支持 Registry 的 ComfyUI Manager 中搜索节点名称安装。后续发布新版时，将代码和递增后的 `pyproject.toml` 版本号提交到 `main`，工作流会自动发布；也可以手动运行发布工作流。
 
 ## 许可证
 
 本项目使用 [MIT License](LICENSE)。
+
+## 布局回归检查
+
+开发检查需先启动装有本节点的 ComfyUI，并在开发环境安装 Playwright 和 Chromium：
+
+```bash
+npm install --no-save playwright
+npx playwright install chromium
+node tests/layout.browser.cjs
+```
+
+测试会在独立浏览器会话中加载本地修改，拦截模型请求和服务端写入。默认检查新版节点界面；设置 `LAYOUT_RENDERER=canvas` 可检查传统画布，`COMFYUI_URL` 可指定本地服务地址。

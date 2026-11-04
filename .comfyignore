@@ -1,5 +1,7 @@
 # Development and local-only files excluded from Registry packages.
 .github/
+tests/
+node_modules/
 .gitignore
 .comfyignore
 __pycache__/

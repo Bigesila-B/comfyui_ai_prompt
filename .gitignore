@@ -18,5 +18,6 @@ env/
 Thumbs.db
 *.log
 dist/
+node_modules/
 build/
 *.egg-info/

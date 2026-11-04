@@ -1,0 +1,205 @@
+.ai-prompt-workspace {
+    --prompt-border: color-mix(in srgb, var(--input-text, #ddd) 15%, transparent);
+    --prompt-muted: color-mix(in srgb, var(--input-text, #ddd) 62%, transparent);
+    --prompt-surface: var(--comfy-input-bg, #222);
+    font: 12px/1.5 var(--font-family, Arial, sans-serif);
+    color: var(--input-text, #ddd);
+}
+
+.ai-prompt-workspace .ai-prompt-text-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.ai-prompt-workspace .ai-prompt-caption {
+    flex: none;
+    padding: 0 1px 5px;
+    line-height: 19px;
+    color: var(--prompt-muted);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: .02em;
+}
+
+.ai-prompt-workspace textarea {
+    flex: 1;
+    width: 100%;
+    height: 0;
+    min-height: 0;
+    min-width: 0;
+    resize: none;
+    box-sizing: border-box;
+    padding: 9px 10px;
+    border: 1px solid var(--prompt-border);
+    border-radius: 6px;
+    outline: none;
+    background: var(--prompt-surface);
+    color: inherit;
+    font: inherit;
+    line-height: 1.65;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--prompt-border) transparent;
+    transition: border-color .12s;
+}
+
+.ai-prompt-workspace textarea:focus {
+    border-color: color-mix(in srgb, var(--input-text, #ddd) 45%, transparent);
+}
+
+.ai-prompt-workspace .ai-prompt-resize-handle {
+    appearance: none;
+    height: 14px;
+    min-height: 14px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    flex: none;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
+    opacity: .38;
+    transition: opacity .12s;
+}
+
+.ai-prompt-workspace .ai-prompt-resize-handle:hover,
+.ai-prompt-workspace .ai-prompt-resize-handle:focus-visible {
+    opacity: 1;
+}
+
+.ai-prompt-resize-handle::-webkit-slider-thumb {
+    appearance: none;
+    width: 28px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--prompt-muted, #999);
+}
+
+.ai-prompt-resize-handle::-moz-range-thumb {
+    width: 28px;
+    height: 2px;
+    border: 0;
+    border-radius: 2px;
+    background: var(--prompt-muted, #999);
+}
+
+.ai-prompt-workspace .ai-prompt-resize-handle:focus-visible {
+    outline: 1px solid var(--prompt-border);
+    outline-offset: -2px;
+}
+
+.ai-prompt-workspace .ai-prompt-images {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.ai-prompt-images-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: none;
+    min-width: 0;
+}
+
+.ai-prompt-image-status {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--prompt-muted);
+}
+
+.ai-prompt-images-toolbar button {
+    flex: none;
+    padding: 3px 7px;
+    border: 1px solid var(--prompt-border);
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    font-size: 11px;
+}
+
+.ai-prompt-images-toolbar button:hover { background: var(--comfy-menu-bg, #333); }
+.ai-prompt-images-toolbar button:disabled { cursor: wait; opacity: .5; }
+
+.ai-prompt-previews {
+    display: flex;
+    align-items: flex-start;
+    align-content: flex-start;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    padding: 8px;
+    box-sizing: border-box;
+    overflow: auto;
+    border: 1px dashed var(--prompt-border);
+    border-radius: 6px;
+    scrollbar-width: thin;
+    transition: background .12s, border-color .12s;
+}
+
+.ai-prompt-previews:empty::before {
+    content: "拖入参考图片，或点击添加";
+    margin: auto;
+    color: var(--prompt-muted);
+    font-size: 11px;
+}
+
+.ai-prompt-execution-controls {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 7px;
+    padding: 2px 1px;
+    box-sizing: border-box;
+}
+
+.ai-prompt-execution-controls label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--prompt-muted);
+}
+
+.ai-prompt-execution-controls input {
+    appearance: none;
+    flex: none;
+    width: 28px;
+    height: 16px;
+    margin: 0;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--input-text, #ddd) 20%, transparent);
+    cursor: pointer;
+    transition: background .12s;
+}
+
+.ai-prompt-execution-controls input::before {
+    content: "";
+    display: block;
+    width: 12px;
+    height: 12px;
+    margin: 2px;
+    border-radius: 50%;
+    background: var(--prompt-surface);
+    transition: transform .12s;
+}
+
+.ai-prompt-execution-controls input:checked { background: var(--input-text, #ddd); }
+.ai-prompt-execution-controls input:checked::before { transform: translateX(12px); }
+.ai-prompt-execution-controls input:focus-visible { outline: 1px solid var(--input-text, #ddd); outline-offset: 2px; }

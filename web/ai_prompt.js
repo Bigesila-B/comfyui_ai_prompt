@@ -1,5 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { installLayout } from "./layout.js";
 
 const widgetValue = (node, name) => node?.widgets?.find((widget) => widget.name === name)?.value
     ?? node?.inputs?.find((input) => input.name === name || input.widget?.name === name)?._widget?.value;
@@ -24,8 +25,8 @@ const connectedWidgetValue = (node, inputName, widgetName) => {
 const labels = {
     provider: "接口类型", url: "模型地址", api_key: "密钥", model: "模型 ID",
     system_template: "系统提示词", question: "向大模型提问", result: "生成结果（可修改）",
-    encode_clip: "encode_clip（开启后用 CLIP 编码生成结果）",
-    direct_mode: "direct_mode（开启后运行工作流时重新请求模型）",
+    encode_clip: "CLIP 编码",
+    direct_mode: "运行时重新生成",
 };
 const tooltips = {
     encode_clip: "开启后，会使用连接到 clip 输入端的 CLIP 模型，把最终 result 文本编码为 CONDITIONING，并从 conditioning 输出端提供给 KSampler 的 positive 或 negative。若未连接 CLIP，开启后运行会报错。关闭时仍会正常输出 response 文本，但 conditioning 不会包含可用条件。",
@@ -78,62 +79,21 @@ const removeLegacyVisionWidget = (node) => {
 };
 
 const hideWidget = (widget) => {
-    if (!widget || widget.type === "converted-widget") return;
+    if (!widget || widget.hidden) return;
     widget.origType = widget.type;
     widget.origComputeSize = widget.computeSize;
-    widget.type = "converted-widget";
+    widget.type = "hidden";
     widget.computeSize = () => [0, -4];
+    widget.computeLayoutSize = () => ({ minWidth: 0, minHeight: 0, maxHeight: 0 });
     widget.serializeValue = async () => widget.value;
     widget.hidden = true;
     if (widget.inputEl?.style) widget.inputEl.style.display = "none";
-};
-
-const installResizableText = (nodeType, minHeight, resizeTextareas) => {
-    const originalResize = nodeType.prototype.onResize;
-    nodeType.prototype.onResize = function (size) {
-        originalResize?.apply(this, arguments);
-        if (size[1] < minHeight) {
-            size[1] = minHeight;
-            this.size[1] = minHeight;
-        }
-        resizeTextareas(this, size);
-    };
-};
-
-const setWidgetHeight = (widget, height, bottomGap = 0) => {
-    if (!widget) return;
-    widget.computeSize = (width) => [width, height + bottomGap];
-    if (widget.inputEl) {
-        widget.inputEl.style.height = `${height}px`;
-        widget.inputEl.style.minHeight = "0";
-        widget.inputEl.style.maxHeight = `${height}px`;
-        widget.inputEl.style.resize = "none";
-        widget.inputEl.style.boxSizing = "border-box";
-    }
-};
-
-const resizeImageUploadWidget = (widget, width) => {
-    if (!widget) return;
-    widget.computeSize = () => [Math.max(1, width - 20), 148];
-    const element = widget.element ?? widget.domElement ?? widget.el;
-    for (const target of [element, element?.firstElementChild]) {
-        if (!target?.style) continue;
-        target.style.width = "100%";
-        target.style.maxWidth = "100%";
-        target.style.minWidth = "0";
-        target.style.boxSizing = "border-box";
-        target.style.overflow = "hidden";
-    }
 };
 
 app.registerExtension({
     name: "ai-prompt.controls",
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name === "AIPromptTemplate") {
-            installResizableText(nodeType, 210, (node, size) => {
-                const widget = node.widgets?.find((item) => item.name === "template");
-                setWidgetHeight(widget, Math.max(80, size[1] - 115));
-            });
             const originalTemplateCreated = nodeType.prototype.onNodeCreated;
             nodeType.prototype.onNodeCreated = function () {
                 originalTemplateCreated?.apply(this, arguments);
@@ -141,26 +101,14 @@ app.registerExtension({
                 const templateWidget = this.widgets?.find((widget) => widget.name === "template");
                 if (noteWidget) noteWidget.label = "备注";
                 if (templateWidget) templateWidget.label = "系统提示词模板";
-                if (templateWidget?.inputEl) {
-                    templateWidget.inputEl.style.minHeight = "0";
-                    templateWidget.inputEl.style.resize = "none";
-                }
-                this.setSize([Math.max(this.size[0], 400), Math.max(this.size[1], 420)]);
+                this.setSize([Math.max(this.size[0], 400), this.size[1]]);
+                installLayout(this, [
+                    { name: "template", label: "系统提示词模板", text: true, minimum: 100, initial: 240 },
+                ]);
             };
             return;
         }
         if (nodeData.name !== "AIChatPrompt") return;
-
-        installResizableText(nodeType, 760, (node, size) => {
-            const widget = node.widgets?.find((item) => item.name === "result");
-            const uploadWidget = node.widgets?.find((item) => item.name === "image_uploads");
-            setWidgetHeight(widget, Math.max(120, size[1] - 690), 28);
-            resizeImageUploadWidget(uploadWidget, size[0]);
-            requestAnimationFrame(() => {
-                resizeImageUploadWidget(uploadWidget, node.size[0]);
-                node.setDirtyCanvas?.(true, true);
-            });
-        });
 
         const originalCreated = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function () {
@@ -174,62 +122,31 @@ app.registerExtension({
             const resultWidget = this.widgets?.find((widget) => widget.name === "result");
             const imagesWidget = this.widgets?.find((widget) => widget.name === "images");
             hideWidget(imagesWidget);
-            if (resultWidget?.inputEl) {
-                resultWidget.inputEl.style.minHeight = "0";
-                resultWidget.inputEl.style.resize = "none";
-            }
-
             const uploadPanel = document.createElement("div");
-            uploadPanel.style.cssText = [
-                "display:flex", "flex-direction:column", "gap:8px", "width:100%",
-                "max-width:100%", "min-width:0", "padding:5px 10px", "border:1px solid #555",
-                "border-radius:8px", "background:#202020", "color:#ddd",
-                "box-sizing:border-box", "overflow:hidden", "position:relative", "z-index:2",
-                "pointer-events:auto",
-            ].join(";");
+            uploadPanel.className = "ai-prompt-images";
             const toolbar = document.createElement("div");
-            toolbar.style.cssText = [
-                "display:grid", "grid-template-columns:minmax(0,1fr) auto auto",
-                "align-items:center", "gap:6px", "width:100%", "max-width:100%",
-                "min-width:0", "padding-right:8px", "box-sizing:border-box",
-                "position:relative", "z-index:3", "pointer-events:auto",
-            ].join(";");
+            toolbar.className = "ai-prompt-images-toolbar";
             const status = document.createElement("span");
-            status.style.cssText = "min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;";
+            status.className = "ai-prompt-image-status";
             const addButton = document.createElement("button");
             addButton.type = "button";
             addButton.textContent = "添加图片";
             const clearButton = document.createElement("button");
             clearButton.type = "button";
             clearButton.textContent = "清空";
-            for (const button of [addButton, clearButton]) {
-                button.style.cssText = [
-                    "display:inline-flex", "align-items:center", "justify-content:center",
-                    "min-width:0", "height:30px", "box-sizing:border-box", "padding:4px 8px",
-                    "border:1px solid #666", "border-radius:5px", "background:#333", "color:#eee",
-                    "cursor:pointer", "position:relative", "z-index:4", "pointer-events:auto",
-                ].join(";");
-            }
             const fileInput = document.createElement("input");
             fileInput.type = "file";
             fileInput.accept = "image/*";
             fileInput.multiple = true;
             fileInput.style.display = "none";
             const previews = document.createElement("div");
-            previews.style.cssText = [
-                "display:flex", "gap:7px", "width:100%", "max-width:100%", "min-width:0",
-                "height:84px", "overflow-x:auto", "overflow-y:hidden", "align-items:center",
-                "border:1px dashed #666", "border-radius:7px", "padding:6px",
-                "box-sizing:border-box", "transition:border-color .15s,background .15s",
-            ].join(";");
+            previews.className = "ai-prompt-previews";
             toolbar.append(status, addButton, clearButton);
             uploadPanel.append(toolbar, previews, fileInput);
-            const uploadWidget = this.addDOMWidget("image_uploads", "div", uploadPanel, { serialize: false });
-            resizeImageUploadWidget(uploadWidget, this.size[0]);
 
             const renderImages = () => {
                 const images = parseImages(imagesWidget?.value);
-                status.textContent = images.length ? `已选择 ${images.length} 张图片` : "点击添加，或将图片拖到虚线框内";
+                status.textContent = images.length ? `参考图片 · ${images.length} 张` : "参考图片";
                 previews.replaceChildren();
                 for (const path of images) {
                     const image = document.createElement("img");
@@ -304,14 +221,14 @@ app.registerExtension({
             };
             uploadPanel.ondragleave = (event) => {
                 event.preventDefault();
-                previews.style.borderColor = "#666";
+                previews.style.borderColor = "";
                 previews.style.background = "transparent";
                 renderImages();
             };
             uploadPanel.ondrop = (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                previews.style.borderColor = "#666";
+                previews.style.borderColor = "";
                 previews.style.background = "transparent";
                 processFiles(event.dataTransfer?.files);
             };
@@ -330,12 +247,41 @@ app.registerExtension({
             this.onConfigure = function () {
                 originalConfigure?.apply(this, arguments);
                 queueMicrotask(() => {
+                    for (const widget of this.widgets || []) {
+                        if (labels[widget.name]) widget.label = labels[widget.name];
+                    }
                     removeLegacyVisionWidget(this);
                     hideWidget(this.widgets?.find((widget) => widget.name === "images"));
                     renderImages();
                     this.setDirtyCanvas(true, true);
                 });
             };
+
+            const executionControls = document.createElement("div");
+            executionControls.className = "ai-prompt-execution-controls";
+            const switches = [];
+            for (const name of ["encode_clip", "direct_mode"]) {
+                const widget = this.widgets.find(item => item.name === name);
+                const label = document.createElement("label");
+                label.title = tooltips[name];
+                const text = document.createElement("span");
+                text.textContent = labels[name];
+                const input = document.createElement("input");
+                input.type = "checkbox";
+                input.setAttribute("role", "switch");
+                input.setAttribute("aria-label", labels[name]);
+                input.checked = !!widget.value;
+                input.onchange = () => {
+                    this.graph?.beforeChange?.();
+                    widget.value = input.checked;
+                    widget.callback?.(widget.value);
+                    this.graph?.afterChange?.();
+                };
+                label.append(text, input);
+                executionControls.append(label);
+                hideWidget(widget);
+                switches.push({ input, widget });
+            }
 
             const generateButton = this.addWidget("button", "生成提示词", null, async () => {
                 generateButton.name = "正在生成...";
@@ -365,12 +311,23 @@ app.registerExtension({
                     if (resultWidget) resultWidget.value = error.message;
                 } finally {
                     generateButton.name = "生成提示词";
+                    layout.refresh();
                     this.setDirtyCanvas(true, true);
                 }
             });
             generateButton.serialize = false;
             generateButton.computeSize = (width) => [width, 32];
-            this.setSize([Math.max(this.size[0], 460), Math.max(this.size[1], 940)]);
+            this.setSize([Math.max(this.size[0], 460), this.size[1]]);
+            const layout = installLayout(this, [
+                { name: "system_template", label: "系统提示词", text: true, minimum: 90, initial: 110 },
+                { name: "question", label: "向大模型提问", text: true, minimum: 90, initial: 110 },
+                { name: "result", label: "生成结果（可修改）", text: true, minimum: 110, initial: 180 },
+                {
+                    name: "execution_controls", element: executionControls, fixed: true, minimum: 52, initial: 52,
+                    refresh: () => { for (const { input, widget } of switches) input.checked = !!widget.value; },
+                },
+                { name: "image_uploads", label: "图片区域", element: uploadPanel, minimum: 100, initial: 130 },
+            ]);
         };
     },
 });
