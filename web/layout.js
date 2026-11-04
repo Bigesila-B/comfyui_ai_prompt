@@ -153,7 +153,10 @@ export function installLayout(node, definitions) {
                 redraw();
             });
             panel.refresh = () => {
-                const value = original.value ?? "";
+                const linked = !!definition.connected?.();
+                const value = linked ? "使用已连接的提示词模板；断开连接后可在此手动编辑。" : original.value ?? "";
+                input.readOnly = linked;
+                caption.textContent = linked ? `${definition.label}（已连接模板）` : definition.label;
                 if (input.value !== value) input.value = value;
             };
             original.type = "hidden";
@@ -162,6 +165,7 @@ export function installLayout(node, definitions) {
             original.computeLayoutSize = () => ({ minWidth: 0, minHeight: 0, maxHeight: 0 });
             if (original.inputEl?.style) original.inputEl.style.display = "none";
             element.append(caption, input);
+            if (definition.message) element.append(definition.message);
             panel.element = element;
         }
         if (!definition.fixed) panel.element.append(makeHandle(panel));
@@ -235,6 +239,11 @@ export function installLayout(node, definitions) {
         apply();
         scheduleSync();
     };
+    const originalConnectionsChange = node.onConnectionsChange;
+    node.onConnectionsChange = function () {
+        originalConnectionsChange?.apply(this, arguments);
+        for (const panel of panels) panel.refresh?.();
+    };
     const originalSerialize = node.onSerialize;
     node.onSerialize = function (info) {
         sync();
@@ -262,3 +271,4 @@ export function installLayout(node, definitions) {
     scheduleSync();
     return { reset, refresh: () => { for (const panel of panels) panel.refresh?.(); } };
 }
+

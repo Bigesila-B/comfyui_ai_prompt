@@ -22,6 +22,13 @@ const connectedWidgetValue = (node, inputName, widgetName) => {
     const source = connectedNode(node, inputName);
     return source ? widgetValue(source, widgetName) : undefined;
 };
+const ensureTemplateInput = (node) => {
+    const input = node.inputs?.find(item => item.name === "system_template")
+        ?? node.addInput("system_template", "STRING");
+    // This port must stay visible independently of the custom text editor.
+    delete input.widget;
+    input.label = "系统提示词模板";
+};
 const labels = {
     provider: "接口类型", url: "模型地址", api_key: "密钥", model: "模型 ID",
     system_template: "系统提示词", question: "向大模型提问", result: "生成结果（可修改）",
@@ -114,6 +121,7 @@ app.registerExtension({
         nodeType.prototype.onNodeCreated = function () {
             originalCreated?.apply(this, arguments);
             removeLegacyVisionWidget(this);
+            ensureTemplateInput(this);
 
             for (const widget of this.widgets || []) {
                 if (labels[widget.name]) widget.label = labels[widget.name];
@@ -148,12 +156,31 @@ app.registerExtension({
                 const images = parseImages(imagesWidget?.value);
                 status.textContent = images.length ? `参考图片 · ${images.length} 张` : "参考图片";
                 previews.replaceChildren();
-                for (const path of images) {
+                for (const [index, path] of images.entries()) {
+                    const thumbnail = document.createElement("div");
+                    thumbnail.className = "ai-prompt-thumbnail";
                     const image = document.createElement("img");
                     image.src = previewUrl(path);
                     image.title = path;
-                    image.style.cssText = "width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #555;flex:none;";
-                    previews.append(image);
+                    image.alt = `参考图片 ${index + 1}`;
+                    const remove = document.createElement("button");
+                    remove.type = "button";
+                    remove.className = "ai-prompt-remove-image";
+                    remove.textContent = "×";
+                    remove.title = "删除这张参考图片";
+                    remove.setAttribute("aria-label", `删除第 ${index + 1} 张参考图片`);
+                    remove.onpointerdown = event => event.stopPropagation();
+                    remove.onclick = event => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const remaining = parseImages(imagesWidget?.value);
+                        remaining.splice(index, 1);
+                        this.graph?.beforeChange?.();
+                        setImages(remaining);
+                        this.graph?.afterChange?.();
+                    };
+                    thumbnail.append(image, remove);
+                    previews.append(thumbnail);
                 }
             };
             const setImages = (images) => {
@@ -246,6 +273,7 @@ app.registerExtension({
             const originalConfigure = this.onConfigure;
             this.onConfigure = function () {
                 originalConfigure?.apply(this, arguments);
+                ensureTemplateInput(this);
                 queueMicrotask(() => {
                     for (const widget of this.widgets || []) {
                         if (labels[widget.name]) widget.label = labels[widget.name];
@@ -283,10 +311,23 @@ app.registerExtension({
                 switches.push({ input, widget });
             }
 
+            const generationError = document.createElement("div");
+            generationError.className = "ai-prompt-generation-error";
+            generationError.setAttribute("role", "alert");
+            generationError.hidden = true;
+            let generating = false;
             const generateButton = this.addWidget("button", "生成提示词", null, async () => {
+                if (generating) return;
+                generating = true;
+                generateButton.disabled = true;
+                generationError.hidden = true;
                 generateButton.name = "正在生成...";
                 try {
-                    const connectedImage = widgetValue(connectedNode(this, "image"), "image");
+                    const imageSource = connectedNode(this, "image");
+                    const connectedImage = widgetValue(imageSource, "image");
+                    if (imageSource && !connectedImage) {
+                        throw new Error("图片输入来自上游处理节点，请运行工作流以读取处理后的图片，或直接在本节点上传参考图。");
+                    }
                     const images = parseImages(imagesWidget?.value);
                     if (connectedImage && !images.includes(connectedImage)) images.unshift(connectedImage);
                     const response = await fetchWithTimeout("/ai-prompt/chat", {
@@ -308,8 +349,11 @@ app.registerExtension({
                     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
                     if (resultWidget) resultWidget.value = data.response;
                 } catch (error) {
-                    if (resultWidget) resultWidget.value = error.message;
+                    generationError.textContent = error.message;
+                    generationError.hidden = false;
                 } finally {
+                    generating = false;
+                    generateButton.disabled = false;
                     generateButton.name = "生成提示词";
                     layout.refresh();
                     this.setDirtyCanvas(true, true);
@@ -319,9 +363,12 @@ app.registerExtension({
             generateButton.computeSize = (width) => [width, 32];
             this.setSize([Math.max(this.size[0], 460), this.size[1]]);
             const layout = installLayout(this, [
-                { name: "system_template", label: "系统提示词", text: true, minimum: 90, initial: 110 },
+                {
+                    name: "system_template", label: "系统提示词", text: true, minimum: 90, initial: 110,
+                    connected: () => this.inputs?.some(input => input.name === "system_template" && input.link != null),
+                },
                 { name: "question", label: "向大模型提问", text: true, minimum: 90, initial: 110 },
-                { name: "result", label: "生成结果（可修改）", text: true, minimum: 110, initial: 180 },
+                { name: "result", label: "生成结果（可修改）", text: true, message: generationError, minimum: 110, initial: 180 },
                 {
                     name: "execution_controls", element: executionControls, fixed: true, minimum: 52, initial: 52,
                     refresh: () => { for (const { input, widget } of switches) input.checked = !!widget.value; },
@@ -331,3 +378,4 @@ app.registerExtension({
         };
     },
 });
+

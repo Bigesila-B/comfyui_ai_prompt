@@ -16,12 +16,17 @@ let testBrowser;
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror', error => { errors.push(error.message); console.log('PAGE_ERROR',error.message); });
+    let lastChat;
+    let failChat = false;
     await page.route('**/*', async route => {
         const req = route.request();
         const url = new URL(req.url());
         const pathname = url.pathname.replace(/^\/api(?=\/)/, '');
         if (url.origin !== base) return route.abort();
-        if (url.pathname.endsWith('/ai-prompt/chat')) return route.fulfill({json:{response:'模拟生成的新提示词'}});
+        if (url.pathname.endsWith('/ai-prompt/chat')) {
+            lastChat = req.postDataJSON();
+            return route.fulfill(failChat ? {status:400,json:{error:'模拟接口错误'}} : {json:{response:'模拟生成的新提示词'}});
+        }
         if (!['GET', 'HEAD'].includes(req.method())) return route.fulfill({ status: 200, json: {} });
         if (pathname === '/settings') return route.fulfill({json:{'Comfy.VueNodes.Enabled':vue}});
         if (pathname === '/history') return route.fulfill({json:{}});
@@ -130,6 +135,84 @@ let testBrowser;
     assert.equal(apiNode.inputs.result, '模拟生成的新提示词');
     assert.equal(apiNode.inputs.system_template, 'You are a precise image prompt assistant.');
     assert.equal(apiNode.inputs.question, 'Describe the image as a concise generation prompt.');
+    // The template socket must stay independent of the hidden native editor.
+    await page.evaluate(() => {
+        layoutTestNode.widgets.find(w=>w.name==='system_template').value='手工备用系统词';
+        const template = LiteGraph.createNode('AIPromptTemplate');
+        template.pos=[650,180];
+        layoutTestApp.graph.add(template);
+        template.widgets.find(w=>w.name==='template').value='模板当前内容';
+        const slot=layoutTestNode.inputs.findIndex(i=>i.name==='system_template');
+        if(slot<0) throw new Error('Missing template input');
+        template.connect(0,layoutTestNode,slot);
+        window.layoutTestTemplate=template;
+    });
+    assert.equal(await page.getByRole('textbox',{name:'系统提示词',exact:true}).getAttribute('readonly'),'');
+    assert(await page.getByText('系统提示词（已连接模板）',{exact:true}).isVisible());
+    const connected = await page.evaluate(async()=> {
+        const prompt=await layoutTestApp.graphToPrompt();
+        const slot=layoutTestNode.inputs.find(i=>i.name==='system_template');
+        return {input:prompt.output[layoutTestNode.id].inputs.system_template, templateId:layoutTestTemplate.id, widget:slot.widget};
+    });
+    assert.deepEqual(connected.input,[String(connected.templateId),0]);
+    assert.equal(connected.widget,undefined);
+    await page.evaluate(()=>layoutTestNode.widgets.find(w=>w.name==='生成提示词').callback());
+    assert.equal(lastChat.system_template,'模板当前内容');
+    // Old workflows may have a converted-widget socket: migrate it on load.
+    await page.evaluate(async()=>{
+        const saved=layoutTestApp.graph.serialize();
+        const savedNode=saved.nodes.find(n=>String(n.id)===String(layoutTestNode.id));
+        if (!savedNode) throw new Error(JSON.stringify({ids:saved.nodes.map(n=>n.id),id:layoutTestNode.id}));
+        savedNode.inputs.find(i=>i.name==='system_template').widget={name:'system_template'};
+        const id=layoutTestNode.id;
+        await layoutTestApp.loadGraphData(saved);
+        window.layoutTestNode=layoutTestApp.graph.getNodeById(id);
+    });
+    assert.equal(await page.evaluate(()=>layoutTestNode.inputs.find(i=>i.name==='system_template').widget),undefined);
+    const reloaded=await page.evaluate(async()=>await layoutTestApp.graphToPrompt());
+    const nodeId=await page.evaluate(()=>layoutTestNode.id);
+    assert.deepEqual(reloaded.output[nodeId].inputs.system_template,connected.input);
+    await page.evaluate(()=>{
+        const slot=layoutTestNode.inputs.findIndex(i=>i.name==='system_template');
+        layoutTestNode.disconnectInput(slot);
+        for(const n of [...layoutTestApp.graph._nodes]) if(n!==layoutTestNode) layoutTestApp.graph.remove(n);
+    });
+    await page.waitForFunction(()=>!document.querySelector('textarea[aria-label="系统提示词"]').readOnly);
+    assert.equal(await page.getByRole('textbox',{name:'系统提示词',exact:true}).inputValue(),'手工备用系统词');
+    // Failures must leave the reviewed result intact.
+    failChat=true;
+    await page.evaluate(()=>layoutTestNode.widgets.find(w=>w.name==='生成提示词').callback());
+    assert(await page.locator('.ai-prompt-generation-error').isVisible());
+    assert.equal(await page.getByRole('textbox',{name:'生成结果（可修改）',exact:true}).inputValue(),'模拟生成的新提示词');
+    failChat=false;
+    // Duplicate paths are valid: removing the middle item removes only that entry.
+    const pixel='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+    await page.evaluate(pixel=>{
+        layoutTestNode.widgets.find(w=>w.name==='images').value=JSON.stringify([pixel,pixel,pixel]);
+        layoutTestNode.onConfigure({});
+    },pixel);
+    const thumbnails=page.locator('.ai-prompt-thumbnail');
+    await thumbnails.nth(2).waitFor();
+    await page.mouse.move(10,10);
+    assert.equal(await thumbnails.nth(1).locator('button').evaluate(el=>getComputedStyle(el).opacity),'0');
+    await thumbnails.nth(1).hover();
+    await page.waitForFunction(()=>getComputedStyle(document.querySelectorAll('.ai-prompt-remove-image')[1]).opacity==='1');
+    await page.getByRole('button',{name:'删除第 2 张参考图片',exact:true}).click();
+    assert.equal(await thumbnails.count(),2);
+    assert.equal(await page.evaluate(()=>JSON.parse(layoutTestNode.widgets.find(w=>w.name==='images').value).length),2);
+    await page.evaluate(async()=>{
+        const id=layoutTestNode.id;
+        await layoutTestApp.loadGraphData(layoutTestApp.graph.serialize());
+        window.layoutTestNode=layoutTestApp.graph.getNodeById(id);
+    });
+    assert.equal(await thumbnails.count(),2);
+    await thumbnails.nth(0).hover();
+    await page.getByRole('button',{name:'删除第 1 张参考图片',exact:true}).click();
+    assert.equal(await thumbnails.count(),1);
+    await thumbnails.nth(0).hover();
+    await page.getByRole('button',{name:'删除第 1 张参考图片',exact:true}).click();
+    assert.equal(await thumbnails.count(),0);
+    assert.equal(await page.evaluate(()=>layoutTestNode.widgets.find(w=>w.name==='images').value),'[]');
     await page.evaluate(async()=>{
         const saved=layoutTestApp.graph.serialize();
         const data=saved.nodes[0];
@@ -158,8 +241,9 @@ let testBrowser;
     await page.waitForTimeout(100);
     const templateAfter = await templateHandle.evaluate(el=>el.parentElement.getBoundingClientRect().height);
     assert(Math.abs(templateAfter-templateBefore-60)<=2);
-    console.log(`PASS (${vue?'vue':'canvas'}): per-panel drag, outer shrink, zoom, reload, keyboard, reset, editor sync, API values, template drag`);
+    console.log(`PASS (${vue?'vue':'canvas'}): layout, template socket/migration/reload, request template, manual fallback, error preservation, hover image removal, editor sync`);
     assert.deepEqual(errors,[]);
     console.log('PAGE_ERRORS', JSON.stringify(errors));
     await browser.close();
 })().catch(async error => { console.error(error); await testBrowser?.close(); process.exitCode = 1; });
+

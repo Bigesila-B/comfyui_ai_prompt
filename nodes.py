@@ -1,7 +1,30 @@
+import base64
 import json
+from io import BytesIO
+
+import numpy as np
+from PIL import Image
 
 from .api_client import ChatRequest, DEFAULT_URLS, PROVIDERS, send_chat
 from .routes import image_data_urls
+
+
+def tensor_image_data_urls(image):
+    """Encode ComfyUI's BHWC IMAGE batch, including upstream image edits."""
+    if image is None:
+        return []
+    frames = image.detach().float().cpu().numpy()
+    if frames.ndim != 4 or frames.shape[-1] not in (1, 3, 4):
+        raise ValueError("image 输入必须是 ComfyUI IMAGE 格式（批次、高、宽、通道）")
+    urls = []
+    for frame in frames:
+        pixels = (np.clip(frame, 0, 1) * 255).round().astype(np.uint8)
+        if pixels.shape[-1] == 1:
+            pixels = pixels[..., 0]
+        buffer = BytesIO()
+        Image.fromarray(pixels).save(buffer, format="PNG")
+        urls.append("data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"))
+    return urls
 
 
 class AIPromptTemplate:
@@ -73,6 +96,8 @@ class AIChatPrompt:
         image=None,
         clip=None,
     ):
+        if encode_clip and clip is None:
+            raise ValueError("CLIP input is required when encode_clip is enabled")
         response = result.strip()
         if direct_mode or not response:
             try:
@@ -86,12 +111,10 @@ class AIChatPrompt:
                 model=model,
                 system=system_template,
                 question=question,
-                image_data_urls=image_data_urls(image_sources),
+                image_data_urls=tensor_image_data_urls(image) + image_data_urls(image_sources),
             ))
         conditioning = None
         if encode_clip:
-            if clip is None:
-                raise ValueError("CLIP input is required when encode_clip is enabled")
             tokens = clip.tokenize(response)
             conditioning = clip.encode_from_tokens_scheduled(tokens)
         return (response, conditioning)
@@ -106,3 +129,4 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "AIPromptTemplate": "AI 提示词模板",
     "AIChatPrompt": "AI 提示词生成器",
 }
+
